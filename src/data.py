@@ -1,35 +1,36 @@
 import os
 import numpy as np
-import pandas as pd
 import tensorflow as tf
 from pathlib import Path
 
 
-EMOTIONS = ["Angry", "Disgust", "Fear", "Happy", "Sad", "Surprise", "Neutral"]
+EMOTIONS = ["angry", "disgust", "fear", "happy", "neutral", "sad", "surprise"]
+NUM_CLASSES = len(EMOTIONS)
 IMG_SIZE = 48
-NUM_CLASSES = 7
 
 
-def load_fer2013(csv_path: str) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """
-    Parse FER-2013 CSV (from Kaggle) into train/val arrays.
-    CSV columns: emotion, pixels, Usage
-    """
-    df = pd.read_csv(csv_path)
+def load_from_directory(data_dir: str) -> tuple[np.ndarray, np.ndarray]:
+    X, y = [], []
+    data_path = Path(data_dir)
 
-    def parse_pixels(pixel_str):
-        return np.array(pixel_str.split(), dtype=np.uint8).reshape(IMG_SIZE, IMG_SIZE, 1)
+    for label_idx, emotion in enumerate(EMOTIONS):
+        emotion_dir = data_path / emotion
+        if not emotion_dir.exists():
+            emotion_dir = data_path / emotion.capitalize()
+        if not emotion_dir.exists():
+            print(f"  Warning: folder not found for '{emotion}', skipping.")
+            continue
 
-    train_df = df[df["Usage"] == "Training"]
-    val_df   = df[df["Usage"].isin(["PublicTest", "PrivateTest"])]
+        files = list(emotion_dir.glob("*.jpg")) + list(emotion_dir.glob("*.png"))
+        print(f"  {emotion:<10} {len(files):>5} images")
 
-    X_train = np.stack(train_df["pixels"].apply(parse_pixels).values)
-    y_train = train_df["emotion"].values
+        for fpath in files:
+            img = tf.keras.utils.load_img(str(fpath), color_mode="grayscale", target_size=(IMG_SIZE, IMG_SIZE))
+            arr = tf.keras.utils.img_to_array(img, dtype=np.uint8)
+            X.append(arr)
+            y.append(label_idx)
 
-    X_val   = np.stack(val_df["pixels"].apply(parse_pixels).values)
-    y_val   = val_df["emotion"].values
-
-    return X_train, y_train, X_val, y_val
+    return np.stack(X), np.array(y)
 
 
 def build_dataset(
@@ -40,9 +41,9 @@ def build_dataset(
     shuffle: bool = True,
 ) -> tf.data.Dataset:
     X = X.astype(np.float32) / 255.0
-    y = tf.keras.utils.to_categorical(y, NUM_CLASSES).astype(np.float32)
+    y_cat = tf.keras.utils.to_categorical(y, NUM_CLASSES).astype(np.float32)
 
-    ds = tf.data.Dataset.from_tensor_slices((X, y))
+    ds = tf.data.Dataset.from_tensor_slices((X, y_cat))
 
     if shuffle:
         ds = ds.shuffle(buffer_size=len(X), reshuffle_each_iteration=True)
@@ -63,9 +64,8 @@ def build_dataset(
 
 
 def preprocess_image(img_array: np.ndarray) -> np.ndarray:
-    """Preprocess a single HxW or HxWx1 uint8 image for inference."""
     if img_array.ndim == 2:
         img_array = img_array[..., np.newaxis]
     img = tf.image.resize(img_array, [IMG_SIZE, IMG_SIZE])
     img = tf.cast(img, tf.float32) / 255.0
-    return img.numpy()[np.newaxis]  # (1, 48, 48, 1)
+    return img.numpy()[np.newaxis]
