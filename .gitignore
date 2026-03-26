@@ -7,13 +7,10 @@ venv/
 env/
 
 # Data — download separately from Kaggle
-data/fer2013.csv
-data/*.csv
+data/
 
 # Trained models — too large for git
-models/*.keras
-models/*.h5
-models/logs/
+models/
 
 # Uploads at runtime
 static/uploads/*
